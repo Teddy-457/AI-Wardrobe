@@ -1,22 +1,32 @@
-Uploaded image
+Uploaded clothing image
     |
     v
-Pillow
-- Validate file
-- Correct EXIF orientation
-- Convert to RGB
-- Resize
-- Strip metadata
+Local file validation
+- Verify that the image path exists
+- Pass the local image directly to Ollama
+- Pillow preprocessing is planned in image_processor.py
     |
     v
-Qwen3-VL through Ollama
-- Identify garment
-- Infer category, pattern, style
-- Return JSON
+Qwen2.5-VL 7B through Ollama
+- Identify the garment
+- Infer category, main and secondary colors
+- Infer pattern and style
+- Infer suitable seasons and weather conditions
+- Return structured JSON
     |
     v
-Application validation
-- Validate with Pydantic
+Pydantic application validation
+- Validate ClothingAttributes
+- Reject missing or invalid final JSON
+- Print token usage
+- Return the normalized attributes
+    |
+    v
+Planned application stages
 - Normalize labels
-- Apply weather/season rules
-- Store the result
+- Fetch weather data
+- Apply weather and season rules
+- Store the image and attributes in the digital wardrobe
+- Match outfits to occasion and style
+- Generate an AI explanation
+- Present the recommendation

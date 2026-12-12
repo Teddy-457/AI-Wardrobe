@@ -1,16 +1,23 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from pydantic import ValidationError
 from backend.schemas.clothing_schema import ClothingItemSchema
 
 
 clothing_data = {
+    "image_hash": "a" * 64,
     "image_path": "storage/clothing_images/test_tshirt.jpg",
-    "category": "T-shirt",
-    "color": "Black",
-    "secondary_colors": ["White", "Gray"],
-    "style": "Casual",
-    "pattern": "Plain",
-    "seasons": ["Spring", "Summer", "Autumn"],
-    "weather_suitability": ["Warm", "Dry"]
+    "category": "top",
+    "colors": [{"name": "black", "hex": "#000000"}, {"name": "white", "hex": "#FFFFFF"}],
+    "warmth": 2,
+    "style": "casual",
+    "formality": "casual",
+    "patterns": ["plain"],
+    "seasons": ["spring", "summer", "autumn"],
+    "weather_suitability": ["warm", "dry"]
 }
 
 
@@ -24,11 +31,14 @@ from pydantic import ValidationError
 
 
 invalid_data = {
+    "image_hash": "a" * 64,
     "image_path": "storage/clothing_images/test.jpg",
-    "category": "T-shirt",
-    "color": "Black",
-    "secondary_colors": "White",
-    "seasons": ["Summer"]
+    "category": "top",
+    "colors": "White",
+    "warmth": 2,
+    "style": "casual",
+    "formality": "casual",
+    "seasons": ["summer"]
 }
 
 try:
@@ -41,9 +51,13 @@ except ValidationError as error:
 # Test: празна категория трябва да бъде отхвърлена
 
 empty_category_data = {
+    "image_hash": "a" * 64,
     "image_path": "storage/clothing_images/test.jpg",
     "category": "",
-    "color": "Black"
+    "colors": [{"name": "black", "hex": "#000000"}],
+    "warmth": 2,
+    "style": "casual",
+    "formality": "casual"
 }
 
 try:
@@ -55,22 +69,30 @@ except ValidationError as error:
 
 
 whitespace_data = {
+    "image_hash": "a" * 64,
     "image_path": " storage/clothing_images/test.jpg ",
-    "category": " T-shirt ",
-    "color": " Black "
+    "category": " top ",
+    "colors": [{"name": " black ", "hex": "#000000"}],
+    "warmth": 2,
+    "style": " casual ",
+    "formality": " casual "
 }
 
 item = ClothingItemSchema(**whitespace_data)
 
 print("\nWhitespace test:")
 print(f"Category: '{item.category}'")
-print(f"Color: '{item.color}'")
+print(f"Colors: {item.colors}")
 
 extra_field_data = {
+    "image_hash": "a" * 64,
     "image_path": "storage/clothing_images/test.jpg",
-    "category": "T-shirt",
-    "color": "Black",
-    "material": "Cotton"
+    "category": "top",
+    "colors": [{"name": "black", "hex": "#000000"}],
+    "warmth": 2,
+    "style": "casual",
+    "formality": "casual",
+    "material": "cotton"
 }
 
 try:

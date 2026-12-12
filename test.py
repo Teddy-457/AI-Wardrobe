@@ -21,8 +21,9 @@ Analyze the single clothing item in this image and return only structured JSON.
 
 Rules:
 - Describe the garment, not the person wearing it.
-- Use concise lowercase values.
-- Use "unknown" when an attribute cannot be determined reliably.
+- Use lowercase values for category, style, formality, patterns, seasons, and weather conditions.
+- Return a colors array where each item contains a color name and a valid 6-digit HEX value.
+- Return warmth as an integer from 1 to 5.
 - Evaluate each season independently and include every season in which the item
   is reasonably suitable, not only the best season.
 - For ordinary medium-weight clothing, include spring or winter when the item

@@ -4,25 +4,29 @@ from backend.database.models import ClothingItem
 
 
 def add_clothing_item(
+    image_hash,
     image_path,
     category,
-    color,
-    secondary_colors=None,
-    style=None,
-    pattern=None,
+    colors,
+    warmth,
+    style,
+    formality,
+    patterns=None,
     seasons=None,
     weather_suitability=None
 ):
 
     clothing_data = ClothingItemSchema(
+        image_hash=image_hash,
         image_path=image_path,
         category=category,
-        color=color,
-        secondary_colors=secondary_colors,
+        colors=colors,
+        warmth=warmth,
         style=style,
-        pattern=pattern,
-        seasons=seasons,
-        weather_suitability=weather_suitability
+        formality=formality,
+        patterns=patterns or [],
+        seasons=seasons or [],
+        weather_suitability=weather_suitability or []
     )
     db = SessionLocal()
 
@@ -78,9 +82,28 @@ def update_clothing_item(item_id, **updated_fields):
         if item is None:
             return None
 
+        allowed_fields = {
+            "image_hash", "image_path", "category", "colors", "warmth",
+            "style", "formality", "patterns", "seasons", "weather_suitability",
+        }
+        if not set(updated_fields).issubset(allowed_fields):
+            raise ValueError("Unknown clothing item field")
+
         for field, value in updated_fields.items():
-            if hasattr(item, field):
-                setattr(item, field, value)
+            setattr(item, field, value)
+
+        ClothingItemSchema.model_validate({
+            "image_hash": item.image_hash,
+            "image_path": item.image_path,
+            "category": item.category,
+            "colors": item.colors,
+            "warmth": item.warmth,
+            "style": item.style,
+            "formality": item.formality,
+            "patterns": item.patterns,
+            "seasons": item.seasons,
+            "weather_suitability": item.weather_suitability,
+        })
 
         db.commit()
         db.refresh(item)
