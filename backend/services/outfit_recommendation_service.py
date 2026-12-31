@@ -458,6 +458,7 @@ def generate_outfit_candidates(
     if not isinstance(request, OutfitRequest):
         request = OutfitRequest.model_validate(request)
     if items is None:
+        # pylint: disable-next=import-outside-toplevel
         from backend.services.wardrobe_service import get_all_clothing_items
 
         items = get_all_clothing_items()
@@ -481,3 +482,104 @@ def generate_outfit_candidates(
         "unresolved_constraints": unresolved_constraints,
         "target_warmth": target_warmth,
     }
+
+
+def _validated_outfit_items(
+    request: OutfitRequest,
+    item_ids: Sequence[int],
+    prepared: Sequence[dict[str, Any]],
+    target_warmth: int,
+) -> list[dict[str, Any]]:
+    if not isinstance(item_ids, Sequence) or isinstance(item_ids, (str, bytes)):
+        raise OutfitRecommendationError("Outfit item_ids must be a sequence.")
+    if not 2 <= len(item_ids) <= 4:
+        raise OutfitRecommendationError(
+            "An outfit must contain between two and four item IDs."
+        )
+    if any(
+        isinstance(item_id, bool) or not isinstance(item_id, int) or item_id < 1
+        for item_id in item_ids
+    ):
+        raise OutfitRecommendationError(
+            "Every outfit item ID must be a positive integer."
+        )
+    if len(set(item_ids)) != len(item_ids):
+        raise OutfitRecommendationError("An outfit cannot repeat an item.")
+
+    by_id = {item["output"]["id"]: item for item in prepared}
+    if any(item_id not in by_id for item_id in item_ids):
+        raise OutfitRecommendationError(
+            "Every proposed outfit item must exist in the wardrobe."
+        )
+
+    eligible_groups, _ = _eligible_groups(prepared, request, target_warmth)
+    eligible_ids = {
+        item["output"]["id"]
+        for group in eligible_groups.values()
+        for item in group
+    }
+    if any(item_id not in eligible_ids for item_id in item_ids):
+        raise OutfitRecommendationError(
+            "Every proposed item must match the request, constraints, and warmth."
+        )
+
+    selected = [by_id[item_id] for item_id in item_ids]
+    categories = [item["category"] for item in selected]
+    core_categories = [
+        category
+        for category in ("top", "bottom", "dress", "shoes")
+        if category in categories
+    ]
+    if (
+        categories.count("outerwear") > 1
+        or len(categories) != len(core_categories) + categories.count("outerwear")
+        or core_categories not in (
+            ["top", "bottom", "shoes"],
+            ["dress", "shoes"],
+        )
+    ):
+        raise OutfitRecommendationError(
+            "Outfit must contain top, bottom, and shoes or dress and shoes, "
+            "with at most one outerwear item."
+        )
+
+    return selected
+
+
+def rescore_outfit_candidate(
+    request: Union[OutfitRequest, Mapping[str, Any]],
+    forecast: Mapping[str, Any],
+    item_ids: Sequence[int],
+    items: Optional[Sequence[Any]] = None,
+) -> dict[str, Any]:
+    """Revalidate and rescore a proposed outfit using the normal candidate rules."""
+    if not isinstance(request, OutfitRequest):
+        request = OutfitRequest.model_validate(request)
+    if items is None:
+        # pylint: disable-next=import-outside-toplevel
+        from backend.services.wardrobe_service import get_all_clothing_items
+
+        items = get_all_clothing_items()
+
+    target_warmth, thermal_label, rain_expected, high_wind_expected = (
+        _forecast_profile(forecast)
+    )
+    prepared = [_prepare_item(item) for item in items]
+    selected = _validated_outfit_items(
+        request, item_ids, prepared, target_warmth
+    )
+    category_order = {
+        "top": 0,
+        "bottom": 1,
+        "dress": 0,
+        "shoes": 2,
+        "outerwear": 3,
+    }
+    selected.sort(key=lambda item: category_order[item["category"]])
+    return _candidate(
+        selected,
+        target_warmth,
+        thermal_label,
+        rain_expected,
+        high_wind_expected,
+    )

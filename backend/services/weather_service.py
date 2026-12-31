@@ -5,7 +5,7 @@ import json
 import math
 import time
 from collections import OrderedDict
-from datetime import date as Date
+from datetime import date as Date, time as Time
 from threading import RLock
 from typing import Any, Optional, Union
 from urllib.error import HTTPError, URLError
@@ -26,6 +26,13 @@ DAILY_VARIABLES = (
     "precipitation_sum",
     "precipitation_probability_max",
     "wind_speed_10m_max",
+    "weather_code",
+)
+HOURLY_VARIABLES = (
+    "temperature_2m",
+    "precipitation",
+    "precipitation_probability",
+    "wind_speed_10m",
     "weather_code",
 )
 ATTRIBUTION = "Weather data by Open-Meteo (CC BY 4.0)."
@@ -173,6 +180,29 @@ def _daily_value(
     return value
 
 
+def _hourly_value(
+    hourly: dict[str, Any], field: str, index: int
+) -> Optional[Union[float, int]]:
+    values = hourly.get(field)
+    if not isinstance(values, list) or index >= len(values):
+        raise WeatherAPIError(
+            f"Open-Meteo forecast is missing hourly field {field!r}."
+        )
+
+    value = values[index]
+    if value is None:
+        return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise WeatherAPIError(
+            f"Open-Meteo returned invalid data for hourly field {field!r}."
+        )
+    return value
+
+
 def _fetch_forecast(location: str, target_date: Date) -> dict[str, Any]:
     resolved = _resolve_location(location)
     payload = _request_json(
@@ -181,6 +211,7 @@ def _fetch_forecast(location: str, target_date: Date) -> dict[str, Any]:
             "latitude": resolved["latitude"],
             "longitude": resolved["longitude"],
             "daily": ",".join(DAILY_VARIABLES),
+            "hourly": ",".join(HOURLY_VARIABLES),
             "timezone": resolved["timezone"],
             "forecast_days": FORECAST_DAYS,
         },
@@ -194,7 +225,7 @@ def _fetch_forecast(location: str, target_date: Date) -> dict[str, Any]:
     if not isinstance(forecast_dates, list):
         raise WeatherAPIError("Open-Meteo returned invalid forecast dates.")
     try:
-        index = forecast_dates.index(target_date.isoformat())
+        daily_index = forecast_dates.index(target_date.isoformat())
     except ValueError as error:
         available = (
             f"{forecast_dates[0]} through {forecast_dates[-1]}"
@@ -206,44 +237,95 @@ def _fetch_forecast(location: str, target_date: Date) -> dict[str, Any]:
             f"({available}); choose a date within that range."
         ) from error
 
+    hourly = payload.get("hourly")
+    if not isinstance(hourly, dict):
+        raise WeatherAPIError("Open-Meteo returned no hourly forecast.")
+    hourly_times = hourly.get("time")
+    if not isinstance(hourly_times, list):
+        raise WeatherAPIError("Open-Meteo returned invalid hourly forecast times.")
+    hourly_forecast = []
+    date_prefix = target_date.isoformat() + "T"
+    for hour_index, timestamp in enumerate(hourly_times):
+        if not isinstance(timestamp, str) or not timestamp.startswith(date_prefix):
+            continue
+        hourly_forecast.append(
+            {
+                "time": timestamp,
+                "temperature_c": _hourly_value(
+                    hourly, "temperature_2m", hour_index
+                ),
+                "precipitation_mm": _hourly_value(
+                    hourly, "precipitation", hour_index
+                ),
+                "precipitation_probability_percent": _hourly_value(
+                    hourly, "precipitation_probability", hour_index
+                ),
+                "wind_speed_kmh": _hourly_value(
+                    hourly, "wind_speed_10m", hour_index
+                ),
+                "weather_code": _hourly_value(
+                    hourly, "weather_code", hour_index
+                ),
+            }
+        )
+    if not hourly_forecast:
+        raise WeatherAPIError("Open-Meteo returned no hourly data for the date.")
+
     return {
         "location": resolved["name"],
         "date": target_date.isoformat(),
         "timezone": resolved["timezone"],
         "temperature_min_c": _daily_value(
-            daily, "temperature_2m_min", index
+            daily, "temperature_2m_min", daily_index
         ),
         "temperature_max_c": _daily_value(
-            daily, "temperature_2m_max", index
+            daily, "temperature_2m_max", daily_index
         ),
         "precipitation_mm": _daily_value(
-            daily, "precipitation_sum", index
+            daily, "precipitation_sum", daily_index
         ),
         "precipitation_probability_max_percent": _daily_value(
-            daily, "precipitation_probability_max", index
+            daily, "precipitation_probability_max", daily_index
         ),
         "wind_speed_max_kmh": _daily_value(
-            daily, "wind_speed_10m_max", index
+            daily, "wind_speed_10m_max", daily_index
         ),
-        "weather_code": _daily_value(daily, "weather_code", index),
+        "weather_code": _daily_value(daily, "weather_code", daily_index),
+        "hourly_forecast": hourly_forecast,
         "attribution": ATTRIBUTION,
     }
 
 
 def get_weather(
-    location: str, date: Union[str, Date]
+    location: str, date: Union[str, Date], hour: Optional[Union[str, Time]] = None
 ) -> dict[str, Any]:
-    """Return a daily forecast for a location and ISO date.
+    """Return a daily forecast or a specific local-hour forecast.
 
-    The free Open-Meteo forecast supports up to 16 days. The result is cached
-    in-process for 30 minutes by normalized location and date.
+    The daily result includes hourly data for the requested date. Requests for
+    another hour on that date reuse the same in-process cache entry.
     """
-    request = WeatherRequestSchema(location=location, date=date)
+    request = WeatherRequestSchema(location=location, date=date, hour=hour)
     key = _cache_key(request.location, request.date)
     cached = _get_cached_forecast(key)
-    if cached is not None:
-        return cached
+    if cached is None:
+        cached = _fetch_forecast(request.location, request.date)
+        _cache_forecast(key, cached)
 
-    forecast = _fetch_forecast(request.location, request.date)
-    _cache_forecast(key, forecast)
-    return copy.deepcopy(forecast)
+    if request.hour is None:
+        return copy.deepcopy(cached)
+
+    requested_time = (
+        f"{request.date.isoformat()}T{request.hour.strftime('%H:%M')}"
+    )
+    for hourly in cached["hourly_forecast"]:
+        if hourly["time"] == requested_time:
+            return {
+                "location": cached["location"],
+                "date": cached["date"],
+                "timezone": cached["timezone"],
+                **copy.deepcopy(hourly),
+                "attribution": cached["attribution"],
+            }
+    raise WeatherAPIError(
+        f"Open-Meteo has no hourly forecast for {requested_time}."
+    )

@@ -11,6 +11,7 @@ from backend.schemas.outfit_request_schema import OutfitRequest
 from backend.services.outfit_recommendation_service import (
     OutfitRecommendationError,
     generate_outfit_candidates,
+    rescore_outfit_candidate,
 )
 
 
@@ -196,6 +197,45 @@ class OutfitRecommendationTests(unittest.TestCase):
             result["candidates"][0]["score"],
             result["candidates"][1]["score"],
         )
+
+    def test_replacement_is_rescored_and_incompatible_replacements_are_rejected(self):
+        """Re-score replacements and enforce the original outfit filters."""
+        items = [
+            clothing_item(1, "top", color_name="blue", hex_color="#0000FF"),
+            clothing_item(2, "bottom", color_name="blue", hex_color="#0000FF"),
+            clothing_item(3, "shoes", color_name="blue", hex_color="#0000FF"),
+            clothing_item(4, "top", color_name="red", hex_color="#FF0000"),
+            clothing_item(5, "top", style="sport"),
+            clothing_item(6, "top", warmth=5),
+        ]
+        request = outfit_request()
+        weather = forecast()
+        original = generate_outfit_candidates(
+            request, weather, items
+        )["candidates"][0]
+
+        rescored_original = rescore_outfit_candidate(
+            request, weather, original["item_ids"], items
+        )
+        replacement = rescore_outfit_candidate(
+            request, weather, [4, 2, 3], items
+        )
+
+        self.assertEqual(rescored_original, original)
+        self.assertEqual(replacement["item_ids"], [4, 2, 3])
+        self.assertLess(replacement["score"], original["score"])
+        for invalid_ids in (
+            [5, 2, 3],
+            [6, 2, 3],
+            [1, 2, 1],
+            [1, 2, 999],
+            [1, 4, 3],
+        ):
+            with self.subTest(item_ids=invalid_ids):
+                with self.assertRaises(OutfitRecommendationError):
+                    rescore_outfit_candidate(
+                        request, weather, invalid_ids, items
+                    )
 
     def test_rejects_missing_or_invalid_forecast_temperature(self):
         """Reject missing and non-finite forecast temperatures."""

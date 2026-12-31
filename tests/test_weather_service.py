@@ -41,7 +41,18 @@ class WeatherServiceTests(unittest.TestCase):
                 "precipitation_probability_max": [35],
                 "wind_speed_10m_max": [18.0],
                 "weather_code": [2],
-            }
+            },
+            "hourly": {
+                "time": [
+                    f"{self.target_date}T18:00",
+                    f"{self.target_date}T19:00",
+                ],
+                "temperature_2m": [16.0, 12.5],
+                "precipitation": [0.0, 0.2],
+                "precipitation_probability": [10, 25],
+                "wind_speed_10m": [12.0, 15.0],
+                "weather_code": [2, 3],
+            },
         }
 
     def mock_api(self):
@@ -73,18 +84,34 @@ class WeatherServiceTests(unittest.TestCase):
         self.assertEqual(cached, forecast)
         self.assertEqual(request_mock.call_count, 2)
 
+    def test_hourly_lookup_reuses_daily_forecast_and_returns_requested_hour(self):
+        """Serve a later hour from the cached daily response without API calls."""
+        with self.mock_api() as request_mock:
+            get_weather(self.location_query, self.target_date)
+            hourly = get_weather(
+                self.location_query.lower(), self.target_date, "19:00"
+            )
+
+        self.assertEqual(hourly["time"], f"{self.target_date}T19:00")
+        self.assertEqual(hourly["temperature_c"], 12.5)
+        self.assertEqual(hourly["precipitation_probability_percent"], 25)
+        self.assertEqual(request_mock.call_count, 2)
+
     def test_rejects_invalid_request_without_calling_api(self):
         """Reject malformed inputs before any outbound request."""
         with patch(
             "backend.services.weather_service._request_json"
         ) as request_mock:
-            for location, target_date in (
-                (" ", self.target_date),
-                ("Sofia", "not-a-date"),
+            for location, target_date, hour in (
+                (" ", self.target_date, None),
+                ("Sofia", "not-a-date", None),
+                ("Sofia", self.target_date, "19:30"),
             ):
-                with self.subTest(location=location, date=target_date):
+                with self.subTest(
+                    location=location, date=target_date, hour=hour
+                ):
                     with self.assertRaises(ValidationError):
-                        get_weather(location, target_date)
+                        get_weather(location, target_date, hour)
 
         request_mock.assert_not_called()
 
