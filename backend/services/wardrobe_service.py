@@ -1,4 +1,4 @@
-from backend.schemas.clothing_schema import ClothingItemSchema
+from backend.schemas.clothing_schema import ClothingItemSchema, WardrobeSearchSchema
 from backend.database.db import SessionLocal
 from backend.database.models import ClothingItem
 
@@ -54,6 +54,31 @@ def get_all_clothing_items():
 
     try:
         return db.query(ClothingItem).all()
+
+    finally:
+        db.close()
+
+
+def search_wardrobe(category: str, warmth: int, style: str) -> list[ClothingItem]:
+    """Return items matching a validated category, warmth, and style."""
+    search = WardrobeSearchSchema(
+        category=category,
+        warmth=warmth,
+        style=style,
+    )
+    db = SessionLocal()
+
+    try:
+        return (
+            db.query(ClothingItem)
+            .filter(
+                ClothingItem.category == search.category,
+                ClothingItem.warmth == search.warmth,
+                ClothingItem.style == search.style,
+            )
+            .order_by(ClothingItem.id)
+            .all()
+        )
 
     finally:
         db.close()

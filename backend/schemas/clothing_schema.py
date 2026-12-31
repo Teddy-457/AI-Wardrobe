@@ -45,3 +45,18 @@ class ClothingItemSchema(BaseModel):
         for color in colors:
             color.hex = color.hex.upper()
         return colors
+
+
+class WardrobeSearchSchema(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    category: Category
+    warmth: int = Field(ge=1, le=5, strict=True)
+    style: Style
+
+    @field_validator("category", "style", mode="before")
+    @classmethod
+    def normalize_enum(cls, value: str) -> str:
+        if isinstance(value, str):
+            return value.strip().lower().replace("-", "_").replace(" ", "_")
+        return value
