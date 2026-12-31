@@ -70,6 +70,16 @@ def get_clothing_item_by_id(item_id):
     finally:
         db.close()
 
+def get_clothing_item_by_hash(image_hash):
+    db = SessionLocal()
+
+    try:
+        return db.query(ClothingItem).filter(
+            ClothingItem.image_hash == image_hash
+        ).first()
+
+    finally:
+        db.close()
 
 def update_clothing_item(item_id, **updated_fields):
     db = SessionLocal()

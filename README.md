@@ -100,6 +100,42 @@ AI Wardrobe – Интелигентен виртуален гардероб и 
 
 ---
 
+## Как да стартирам
+
+### Изисквания
+
+* Python 3.15 (проектът е тестван с тази версия);
+* SQL Server Express с инстанция `localhost\SQLEXPRESS` и Windows автентикация, както и ODBC Driver 18 for SQL Server;
+* Ollama с два модела: `qwen2.5vl:7b` (разпознаване на дрехи от снимки) и `bggpt:4b` (разбиране на заявката), които се свалят с `ollama pull <модел>`.
+
+### Инсталация (Windows, PowerShell)
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python create_tables.py
+```
+
+Ако активирането спре с грешка, че изпълнението на скриптове е забранено, веднъж се пуска `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`.
+
+Базата `AI_Wardrobe` се създава автоматично при първото импортиране на `backend/database/db.py`, а таблицата `ClothingItems` се създава от `create_tables.py`. Ако структурата на модела в `backend/database/models.py` се промени, `create_tables.py` не променя вече съществуваща таблица. Тогава таблицата се изтрива с `DROP TABLE dbo.ClothingItems` в SQL Server Management Studio и `create_tables.py` се пуска отново.
+
+### Тестове
+
+Тестовете са скриптове и се пускат един по един от главната папка, например `python tests\test_crud_flow.py`. Не се пускат с `pytest`.
+
+| Тест | Какво проверява | Какво е нужно |
+| :--- | :--- | :--- |
+| `test_clothing_schema.py`, `test_outfit_request_schema.py`, `test_guardrails.py` | схемите и защитите | нищо допълнително |
+| `test_clothing_recognition.py`, `test_request_understanding.py` | разпознаването и разбирането на заявката с фалшив модел | нищо допълнително |
+| `test_image_processor.py` | намаляване на снимка и хеш | снимка `storage/clothing_images/test_tshirt.jpg` |
+| `test_crud_flow.py`, `test_upload_rate_limit.py` | запис, четене, обновяване и изтриване; лимит на качванията | база данни |
+| `test_upload_service.py` | целият поток на качване с кеш | база данни и снимка `test_tshirt.jpg` |
+| `try_request_understanding.py` | ръчна проба с истинския модел `bggpt:4b` | пуснат Ollama |
+
+Снимките в `storage/clothing_images/` не се качват в GitHub (виж `.gitignore`), затова всеки слага своя `test_tshirt.jpg`.
+
 ## Разпределение на работата
 
 | Част | Отговорник |
